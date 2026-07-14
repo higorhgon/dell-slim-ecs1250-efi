@@ -15,7 +15,7 @@ O APFS estava fazendo um TRIM completo de todos os blocos livres do container ao
 
 **Fix aplicado:** `Kernel > Quirks > SetApfsTrimTimeout` mudado de `-1` (sem limite / comportamento padrão do APFS) para `0` (desabilita esse scan bloqueante no boot; o TRIM incremental normal do dia a dia continua funcionando).
 
-Suspeita: essa chave provavelmente não existia no config.plist antigo e foi adicionada com o valor padrão do sample durante alguma atualização do OpenCore (possivelmente para passar no OCValidate), sem que o valor `-1` fosse adequado para este SSD específico.
+Atualização: comparando com o backup do EFI original (`~/Downloads/EFI.zip`), essa chave já era `-1` desde antes — não foi alterada por nenhuma atualização do OpenCore. A causa mais provável não é uma regressão de config, e sim o SSD ter acumulado bastante espaço livre não "trimado" ao longo dos meses de uso (instalações/remoções do Homebrew, etc.), fazendo esse scan ficar grande o suficiente pra demorar 133s só agora.
 
 **Verificação:** após a mudança, `log show --last boot --style syslog | grep spaceman_scan_free_blocks` deve mostrar `scan took` na casa de milissegundos (como em boots sem trim pendente: `scan took 0.041689 s (no trims)`), e o boot voltou a ficar rápido.
 
@@ -28,6 +28,32 @@ Suspeita: essa chave provavelmente não existia no config.plist antigo e foi adi
 **Fix recomendado (ainda não aplicado — requer interface gráfica):**
 1. Ajustes do Sistema → Spotlight → Privacidade do Spotlight
 2. Adicionar a pasta `/usr/local` à lista de exclusões (⌘+Shift+G no Finder para digitar o caminho)
+
+## 3. Entrada de boot do Linux aparecendo como "NONAME"
+
+**Sintoma:** no picker do OpenCore, a entrada do Linux aparece com o nome "NONAME" em vez do nome da distro.
+
+**Causa raiz:** o `OpenLinuxBoot.efi` usa o rótulo do volume FAT32 da partição EFI (ESP) do disco do Linux como nome de exibição, quando não encontra um título melhor via GRUB/systemd-boot. Essa partição estava sem rótulo (`NO NAME`).
+
+No sistema atual, o disco do Linux é o NVMe Micron de 512GB (reservado inteiramente pro dual-boot, enquanto o macOS roda no SSD SATA de 128GB — ver contexto no início deste arquivo). **Atenção:** o identificador `diskN` desse disco muda entre reinicializações (já vimos ele como `disk0`, depois `disk2`). Sempre confirme com `diskutil list` antes de mexer — procure pelo disco de ~512GB com uma partição `EFI` chamada `NO NAME` (ou o nome que você já tiver colocado).
+
+**Fix aplicado:** renomear o rótulo da ESP do Linux para o nome real da distro (`Omarchy`, nesse caso):
+
+```
+# 1. Descobrir o identificador atual do disco (ex: disk2s1)
+diskutil list
+
+# 2. Verificar a partição antes de mexer (só leitura, não altera nada)
+sudo fsck_msdos -n /dev/rdiskNs1
+
+# 3. Montar e renomear
+sudo diskutil mount /dev/diskNs1
+diskutil rename /dev/diskNs1 "Omarchy"
+```
+
+Se o `diskutil mount` falhar (comum em ESPs criadas por instaladores Linux, o driver FAT do macOS é mais rígido), usar o **Utilitário de Disco** (GUI): selecionar a partição `NO NAME` na barra lateral → **Renomear**.
+
+Depois de renomear, reinicie para o picker do OpenCore refletir o novo nome.
 
 ## Outros pontos observados no config.plist (não urgentes)
 
