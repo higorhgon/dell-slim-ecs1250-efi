@@ -33,14 +33,14 @@ Atualização: comparando com o backup do EFI original (`~/Downloads/EFI.zip`), 
 
 **Sintoma:** no picker do OpenCore, a entrada do Linux aparece com o nome "NONAME" em vez do nome da distro.
 
-**Causa raiz:** o `OpenLinuxBoot.efi` usa o rótulo do volume FAT32 da partição EFI (ESP) do disco do Linux como nome de exibição, quando não encontra um título melhor via GRUB/systemd-boot. Essa partição estava sem rótulo (`NO NAME`).
+**Causa raiz:** o `OpenLinuxBoot.efi` **não** usa o rótulo do volume FAT32 da ESP como fonte de título (hipótese inicial, descartada — ver abaixo). Ele só tira o nome de duas fontes: o campo `title=` em `/loader/entries/*.conf` (Boot Loader Spec, usado por systemd-boot/Arch/Fedora) ou, no modo de autodetecção "crua" de `vmlinuz` (Debian/Ubuntu-like), o `/etc/os-release`. Nenhuma dessas flags do driver (`Docs/Configuration.tex`, seção OpenLinuxBoot) permite usar o rótulo do disco como título. O Omarchy provavelmente usa Unified Kernel Image (`/EFI/Linux/*.efi` via systemd-boot) sem `/loader/entries/*.conf` tradicional, cenário para o qual o `OpenLinuxBoot` não documenta extração de título — daí cair num nome genérico tipo "NONAME".
 
 No sistema atual, o disco do Linux é o NVMe Micron de 512GB (reservado inteiramente pro dual-boot, enquanto o macOS roda no SSD SATA de 128GB — ver contexto no início deste arquivo). **Atenção:** o identificador `diskN` desse disco muda entre reinicializações (já vimos ele como `disk0`, depois `disk2`). Sempre confirme com `diskutil list` antes de mexer — procure pelo disco de ~512GB com uma partição `EFI` chamada `NO NAME` (ou o nome que você já tiver colocado).
 
-**Fix aplicado:** renomear o rótulo da ESP do Linux para o nome real da distro (`Omarchy`, nesse caso):
+**Tentativa 1 (insuficiente sozinha):** renomear o rótulo da ESP do Linux para o nome real da distro (`Omarchy`):
 
 ```
-# 1. Descobrir o identificador atual do disco (ex: disk2s1)
+# 1. Descobrir o identificador atual do disco (ex: disk0s1)
 diskutil list
 
 # 2. Verificar a partição antes de mexer (só leitura, não altera nada)
@@ -51,9 +51,35 @@ sudo diskutil mount /dev/diskNs1
 diskutil rename /dev/diskNs1 "Omarchy"
 ```
 
-Se o `diskutil mount` falhar (comum em ESPs criadas por instaladores Linux, o driver FAT do macOS é mais rígido), usar o **Utilitário de Disco** (GUI): selecionar a partição `NO NAME` na barra lateral → **Renomear**.
+Isso funciona (a partição passou a se chamar `OMARCHY` no `diskutil list`), mas **não mudou o nome mostrado no picker do OpenCore**, que continuou "NONAME" — confirmando que o rótulo do volume não é usado como título (ver causa raiz acima).
 
-Depois de renomear, reinicie para o picker do OpenCore refletir o novo nome.
+**Causa raiz real / fix definitivo:** o OpenCore tem um mecanismo de override de nome por arquivo, independente do que o `OpenLinuxBoot` detecta: um arquivo texto `.contentDetails` colocado na **mesma pasta do bootloader/.efi** que está sendo iniciado, na ESP do Linux. Da documentação oficial (`Docs/Configuration.tex`, FAQ "How do I customise boot entries?"):
+
+> OpenCore follows standard Apple Bless model and extracts the entry name from `.contentDetails` and `.disk_label.contentDetails` files in the booter directory if present. These files contain an ASCII string with an entry title, which may then be customised by the user.
+
+Esse é o mesmo mecanismo que o usuário já tinha usado com sucesso antes de formatar o disco do Linux (na instalação anterior). **Nota:** cheguei a suspeitar que isso exigia o bit `0x0002` (`OC_ATTR_USE_DISK_LABEL_FILE`) ativo em `Misc > Boot > PickerAttributes` (que estava/está em `145`, sem esse bit) e cheguei a testar mudar para `147` — mas como o `.contentDetails` já funcionava antes com `PickerAttributes = 145` (confirmado por comparação com o backup original do EFI, que tinha o mesmo valor), a mudança não era necessária e foi revertida. Esse bit provavelmente só controla o rótulo **pré-renderizado** em bitmap (`.disk_label`, via `bless`/`disklabel`), não o fallback simples em texto puro do `.contentDetails`.
+
+**Fix aplicado:**
+
+1. Criar o arquivo `.contentDetails` (texto ASCII simples, sem extensão, começando com ponto) contendo `Omarchy`, na mesma pasta do `.efi` que o Linux usa para iniciar (para Omarchy/systemd-boot, normalmente `/EFI/Linux/` na ESP do Linux — confirmar antes com `find` na ESP montada, pois pode variar):
+
+```
+# 1. Descobrir o identificador atual do disco (ex: disk0s1) — pode mudar entre boots
+diskutil list
+
+# 2. Montar a ESP do Linux (rodar no Terminal do usuário; requer sudo interativo)
+sudo diskutil mount /dev/diskNs1
+
+# 3. Localizar o(s) arquivo(s) .efi que o OpenLinuxBoot está iniciando
+find /Volumes/OMARCHY/EFI -iname "*.efi"
+
+# 4. Criar o .contentDetails na MESMA pasta encontrada acima (ajustar o caminho)
+echo -n "Omarchy" | sudo tee "/Volumes/OMARCHY/EFI/Linux/.contentDetails" >/dev/null
+```
+
+3. Reiniciar para o picker do OpenCore refletir o novo nome.
+
+Se `diskutil mount` falhar (comum em ESPs criadas por instaladores Linux, o driver FAT do macOS é mais rígido), usar o **Utilitário de Disco** (GUI): selecionar a partição na barra lateral → **Montar**, depois repetir os passos 3-4 via Terminal apontando para o caminho montado, ou usar o Finder (⌘+Shift+.) para criar o arquivo oculto manualmente.
 
 ## Outros pontos observados no config.plist (não urgentes)
 
