@@ -1,6 +1,7 @@
 # Versões
 - macOS Tahoe 26.5.2
-- OpenCore (build atual — mais recente que a 1.0.6 usada na instalação original; kexts: Lilu 1.7.2, WhateverGreen 1.7.0, VirtualSMC 1.3.8)
+- OpenCore 1.0.8 RELEASE (x64)
+- Kexts principais — Lilu 1.7.2, WhateverGreen 1.7.1, VirtualSMC 1.3.8 e AppleALC 1.9.8
 
 # Especificações do Sistema
 ```
