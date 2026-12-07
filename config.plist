@@ -1077,7 +1077,7 @@
 				<key>Comment</key>
 				<string>btrfs_x64.efi</string>
 				<key>Enabled</key>
-				<true/>
+				<false/>
 				<key>HideVerbose</key>
 				<false/>
 				<key>LoadEarly</key>
@@ -1091,7 +1091,7 @@
 				<key>Comment</key>
 				<string>ext4_x64.efi</string>
 				<key>Enabled</key>
-				<true/>
+				<false/>
 				<key>HideVerbose</key>
 				<false/>
 				<key>LoadEarly</key>
@@ -1133,7 +1133,7 @@
 				<key>Comment</key>
 				<string>OpenLinuxBoot.efi</string>
 				<key>Enabled</key>
-				<true/>
+				<false/>
 				<key>HideVerbose</key>
 				<false/>
 				<key>LoadEarly</key>

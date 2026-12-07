@@ -86,3 +86,16 @@ Se `diskutil mount` falhar (comum em ESPs criadas por instaladores Linux, o driv
 - `ScanPolicy = 0`: sem restrição de dispositivos/filesystems escaneados pelo picker do OpenCore. Não é o gargalo do boot atual (confirmado — o problema estava na inicialização do macOS, não no picker), mas pode ser revisitado no futuro se quiser reduzir a lista de opções de boot.
 - `ExposeSensitiveData = 15`: expõe todos os dados sensíveis (log, variáveis NVRAM, etc.) — não afeta performance, é mais uma questão de "verbosidade"/segurança.
 - `DeviceProperties` da GPU injeta `device-id 0x67FF` (família Ellesmere/RX 470-580) com comentário "AMD Radeon RX 550" — provavelmente um spoof intencional para compatibilidade de framebuffer. Só investigar se aparecer algum problema de vídeo.
+
+## 4. Linux não passa mais pelo OpenCore (2026-12-03)
+
+**Sintoma:** desde 30/11/2026 o boot do Omarchy caía às vezes no emergency shell do initramfs (e depois em kernel panic). O kernel registrava `Initramfs unpacking failed: ZSTD-compressed data is corrupt` em quase todo boot.
+
+**Causa raiz:** o boot do Linux passava por firmware → **OpenCore** → Limine → UKI. Os ajustes de memória e de runtime que o OpenCore aplica (seção `Booter → Quirks`, `OpenRuntime`) continuam valendo para o que ele inicia em seguida, e a imagem do initramfs (grande desde que o Omarchy trocou o Plymouth pelo `omarchy-splash`) chegava corrompida ao kernel. Teste com a mesma imagem: 2 de 2 boots falharam passando pelo OpenCore, 0 de 3 falharam com o Limine direto. Relatado em https://github.com/omacom/omarchy/issues/21107.
+
+**Fix aplicado:**
+- No firmware, o Limine é o primeiro na ordem de boot (entrada `Limine`, Boot0006). O OpenCore ficou em segundo, como reserva.
+- O macOS é iniciado pelo Limine, pela entrada `macOS (OpenCore)` em `/boot/limine.conf` (`path: guid(3492b8a1-d522-495c-83d9-6963b2e8d130):/EFI/OC/OpenCore.efi`).
+- Neste `config.plist`, `UEFI → Drivers`: `OpenLinuxBoot.efi`, `btrfs_x64.efi` e `ext4_x64.efi` ficaram com `Enabled = false`. Os arquivos continuam na pasta `Drivers`, e o Linux não aparece mais no menu do OpenCore. Backup: `config.plist.bak-20261203`.
+
+**Não volte a iniciar o Linux pelo OpenCore.** Se o firmware voltar a abrir o OpenCore primeiro (depois de uma atualização da BIOS, por exemplo), recoloque o `Limine` em primeiro na ordem de boot.
