@@ -15,4 +15,4 @@ Network: RTL8111
 Linux (Omarchy) em disco NVMe dedicado, macOS em SSD SATA dedicado.
 
 # Notas de manutenção
-Ver [NOTES.md](NOTES.md) para diagnósticos de performance, causas raízes de problemas já resolvidos, e procedimentos (ex: renomear entrada de boot do Linux, desabilitar WhateverGreen antes de atualizações do macOS).
+Ver [NOTES.md](NOTES.md) para diagnósticos de performance, causas raízes de problemas já resolvidos, e procedimentos (ex: renomear entrada de boot do Linux, desabilitar WhateverGreen antes de atualizações do macOS, Secure Boot com o OpenCore copiado para a ESP do Linux).

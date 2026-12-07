@@ -99,3 +99,36 @@ Se `diskutil mount` falhar (comum em ESPs criadas por instaladores Linux, o driv
 - Neste `config.plist`, `UEFI → Drivers`: `OpenLinuxBoot.efi`, `btrfs_x64.efi` e `ext4_x64.efi` ficaram com `Enabled = false`. Os arquivos continuam na pasta `Drivers`, e o Linux não aparece mais no menu do OpenCore. Backup: `config.plist.bak-20261203`.
 
 **Não volte a iniciar o Linux pelo OpenCore.** Se o firmware voltar a abrir o OpenCore primeiro (depois de uma atualização da BIOS, por exemplo), recoloque o `Limine` em primeiro na ordem de boot.
+
+## 5. Secure Boot do Omarchy e o OpenCore (planejado em 2026-12-04)
+
+**Contexto:** o Omarchy oferece Secure Boot por um único comando, `omarchy-security-secure-boot` (revisado em 2026-12-07, no Omarchy 4.0.0.alpha; antes eram `omarchy-update-secure-bootloader` + `omarchy boot secure`). É o UEFI Secure Boot normal: o comando chama o `omarchy-boot-secure` (pacote `omarchy-boot-secure`), que usa o `sbctl` por baixo. Ele cria ou mantém as chaves do `sbctl`, acrescenta a CA raiz do Omarchy ao `db` e mantém as chaves da Microsoft. O kernel e o systemd-boot vêm já assinados pela CA do Omarchy; **não** assinar esses com o `sbctl`. Para valer, o Secure Boot precisa estar **ligado na BIOS**.
+
+**Consequências para o macOS:**
+- O Omarchy troca o Limine pelo **systemd-boot**, sem volta. A entrada `macOS (OpenCore)` do `limine.conf` (item 4) deixa de existir.
+- O systemd-boot só inicia `.efi` da **mesma partição** em que está, e o OpenCore fica no SSD SATA. Por isso o OpenCore vai ter uma cópia na ESP do Linux (`/boot/EFI/OC`, no NVMe), com a entrada `/boot/loader/entries/macos.conf`. O Omarchy só gerencia as entradas `omarchy-*.conf`, então essa não é apagada por ele.
+- Com o Secure Boot ligado, o firmware recusa qualquer `.efi` sem assinatura: o OpenCore e os drivers/ferramentas habilitados precisam ser assinados com as chaves do `sbctl`.
+
+**Script:** `scripts/copiar-oc-para-esp-linux.sh`. Ele copia esta pasta para `/boot/EFI/OC`, sem `.git`, `*.md`, `*.bak*`, `scripts/` e os arquivos `._*`/`.DS_Store` do macOS. Também cria a entrada `macos.conf` e, se o `sbctl` já tiver chaves, assina o `OpenCore.efi` e os drivers e ferramentas com `Enabled = true` no `config.plist`. A ESP do macOS fica em `noexec`, então rode com `bash`:
+
+```
+sudo bash /run/media/administrador/EFI/EFI/OC/scripts/copiar-oc-para-esp-linux.sh --dry-run   # simula
+sudo bash /run/media/administrador/EFI/EFI/OC/scripts/copiar-oc-para-esp-linux.sh
+```
+
+**Ordem dos passos:**
+1. ✅ (2026-12-07) Em `config.plist`, `UEFI → Quirks → DisableSecurityPolicy` mudado para `false` (backup: `config.plist.bak-20261207`). Com `true`, a verificação de assinatura do firmware fica desligada e o Secure Boot não serve para nada. O script avisa se voltar a ficar `true`.
+2. ✅ (2026-12-07) `Misc → Security → SecureBootModel` mudado para `Default` (backup: `config.plist.bak-20261207-sbm`). Com o Secure Boot ligado e o modelo em `Disabled`, escolher macOS no OpenCore só voltava para o próprio picker: o firmware recusava o `boot.efi`, que é assinado pela Apple e não pelas nossas chaves. Se o macOS não subir com `Default` (por exemplo, por root patch do OCLP: `csr-active-config = 0x803` e `AMFIPass.kext` sugerem que tem), voltar o backup e rodar o script de novo; nesse caso o macOS não abre com o Secure Boot ligado.
+3. Rodar `omarchy-security-secure-boot`. Primeiro ele troca para o systemd-boot (duas reinicializações; o assistente reabre sozinho depois de cada uma). O aviso de que `macOS (OpenCore)` sai do menu é esperado.
+4. Com a troca terminada, rodar o script uma vez para o macOS voltar ao menu, ainda sem assinar.
+5. Rodar `omarchy-security-secure-boot` de novo. Ele pede para limpar as chaves na BIOS; o caminho que ele indica para Dell é *Boot Configuration → Secure Boot → Expert Key Management → Enable Custom Mode → Delete All Keys*, mantendo o Custom Mode ligado. Na volta, o assistente reabre e grava as chaves.
+6. **Antes de aceitar o "Reboot now?" final**, rodar o script de novo: agora o `sbctl` tem chaves e ele assina o OpenCore. Na Dell, o Secure Boot pode passar a valer já nessa reinicialização; se o OpenCore não estiver assinado, o macOS não abre. Conferir também em `sbctl status` que as chaves da **Microsoft** continuam cadastradas (sem elas a RX 550X pode deixar a tela preta).
+7. Ligar o Secure Boot na BIOS, se não tiver ligado sozinho. `sudo omarchy-boot-secure status` mostra o estado do lado do Linux.
+
+**Manutenção:**
+- O `config.plist` editado e versionado continua sendo o desta pasta (SSD). **Depois de qualquer mudança no OpenCore** (config, kexts, atualização de versão), rodar o script de novo. Ele recopia e reassina. Sem isso, o macOS sobe com a configuração antiga, ou nem sobe, se um `.efi` novo ficar sem assinatura.
+- O `loader.conf` do Omarchy vem com `timeout 0` (menu escondido, só com **Espaço**). Em 2026-12-07 mudado à mão para `timeout 5` em `/boot/loader/loader.conf` (backup: `loader.conf.bak-20261207`). O `omarchy-boot-sync` só desfaz o timeout que ele mesmo marca (caso de dual boot com Windows) e não mexe num timeout escrito pelo usuário.
+- **O OpenCore se colocava em primeiro na ordem de boot** a cada inicialização, por causa de `Misc → Boot → LauncherOption = Full`. Em 2026-12-07 mudado para `Disabled` (backup: `config.plist.bak-20261207-launcher`) e a ordem refeita com `efibootmgr -o 0007,0001,0000,0002,0003,0004,0005` (`Omarchy Boot` primeiro). A entrada `Boot0001 OpenCore` ficou, já apontando para a cópia assinada do NVMe, e continua acessível pelo F12.
+- O picker do OpenCore listava o systemd-boot desta ESP como "NO NAME" (a partição não tem rótulo). O script grava `.contentVisibility` com `Disabled` em `/boot/EFI/BOOT` e `/boot/EFI/systemd`, o que esconde essa entrada. **Não iniciar o Linux pelo OpenCore** (item 4).
+- A cópia no SSD não tem mais entrada própria no firmware (o `LauncherOption = Full` reescreveu a `Boot0001` para a cópia do NVMe) e, sem assinatura, não inicia com o Secure Boot ligado. Ela é só a fonte do script e o repositório git.
+- O `sbctl sign -s` registra os arquivos no banco do `sbctl`. Se um driver for removido de `Drivers/`, rodar `sudo sbctl remove-file <caminho>` para o hook do pacman não falhar.
